@@ -278,7 +278,7 @@ public static class WideStringMarshaller
 // ====================================================================================
 
 /// <summary>Basic blob interface representing a sized buffer.</summary>
-[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper), Guid("8BA5FB08-5195-40e2-AC58-0D989C3A0102")]
+[GeneratedComInterface, Guid("8BA5FB08-5195-40e2-AC58-0D989C3A0102")]
 public partial interface IDxcBlob
 {
     /// <summary>Retrieves a pointer to the blob's data.</summary>

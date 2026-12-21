@@ -33,16 +33,27 @@ public static class BuiltInPackages
             (_, _, _, libraries) = await DependencyManifestSerializer.DeserializeAsync(stream);
 
         var framework = runtimeFramework.Framework;
+        
+        var depsLibraries = libraries.Where(kvp =>
+        {
+            if (kvp.Value.Type != LibraryType.Package) return false;
 
-        var nlog = FromAssembly<LogFactory>(framework, version: libraries.Keys.Single(b => b.Id == NLog).Version);
+            // Special case as we want to claim we have currently running version of package
+            // so that even if launcher is built with older version, plugins could still take explicit dependency on it
+            if (kvp.Key.Id == SeReferenceAssemblies) return false;
+
+            return true;
+        }).Select(kvp => MapPackage(kvp.Key)).ToImmutableDictionary(b => b.Package.Id, StringComparer.OrdinalIgnoreCase);
+
+        var nlog = depsLibraries[NLog];
         Version seVersion = new MyVersion(MyPerGameSettings.BasicGameInfo.GameVersion!.Value);
 
         var se = FromAssembly<SpaceEngineersGame>(framework, [
             nlog.AsDependency(libraries)
         ], SeReferenceAssemblies, new(seVersion));
-        var imGui = FromAssembly<ImGuiKey>(framework, id: ImGui);
-        var harmony = FromAssembly<HarmonyLib.Harmony>(framework, id: Harmony, version: NuGetVersion.Parse("2.4.2-torch"));
-        var steam = FromAssembly<Steamworks.CSteamID>(framework, id: Steamworks);
+        var imGui = depsLibraries[ImGui];
+        var harmony = depsLibraries[Harmony];
+        var steam = depsLibraries[Steamworks];
 
         BuiltInSdkPackage MapSdkPackage(
             (string FileName, byte[] ImageBytes, PortableExecutableReference Reference, Guid Mvid) r)
@@ -61,22 +72,12 @@ public static class BuiltInPackages
             return new(new(0, key.Id, key.Version), framework,
                 new(key.Id, key.Version, [new(framework, [])], null, []));
         }
-
+        
         ResolvedPackage[] packages =
         [
-            ..Net100.ReferenceInfos.AllValues.Select(MapSdkPackage),
+            ..Net110.ReferenceInfos.AllValues.Select(MapSdkPackage),
             se,
-
-            ..libraries.Where(kvp =>
-            {
-                if (kvp.Value.Type != LibraryType.Package) return false;
-
-                // Special case as we want to claim we have currently running version of package
-                // so that even if launcher is built with older version, plugins could still take explicit dependency on it
-                if (kvp.Key.Id == SeReferenceAssemblies) return false;
-
-                return true;
-            }).Select(kvp => MapPackage(kvp.Key)),
+            ..depsLibraries.Values,
 
             // CringePlugins package itself
             FromAssembly<PluginsLifetime>(framework,

@@ -21,6 +21,28 @@ using Velopack;
 // #endif
 
 SharedCringe.Utils.NLogLogging.Init();
+#if WINDOWS
+{
+    var runtimeDir = Path.Join(AppContext.BaseDirectory, "runtime");
+    if (Directory.Exists(runtimeDir))
+    {
+        Environment.SetEnvironmentVariable("DOTNET_ROOT", runtimeDir);
+        var extraDirs = new[]
+        {
+            Path.Join(AppContext.BaseDirectory, "bin"),
+            runtimeDir,
+            Path.Join(runtimeDir, "crossgen2"),
+        }.Where(Directory.Exists);
+        var extraPath = string.Join(Path.PathSeparator, extraDirs);
+        if (!string.IsNullOrEmpty(extraPath))
+        {
+            var currentPath = Environment.GetEnvironmentVariable("PATH");
+            Environment.SetEnvironmentVariable("PATH",
+                string.IsNullOrEmpty(currentPath) ? extraPath : $"{extraPath}{Path.PathSeparator}{currentPath}");
+        }
+    }
+}
+#endif
 {
     var app = VelopackApp.Build();
     var velopackLogger = new VelopackNLogLogger();
@@ -96,6 +118,7 @@ ImmutableArray<ITransformer> transformers =
 [
     new ImageSharpTransformer(),
     new DebugSymbolsTransformer(cacheKey),
+    new LegacyFpToSmallIntCastTransformer(),
 #if !WINDOWS
     new DllImportTransformer(),
     new SharpDxTransformer(),

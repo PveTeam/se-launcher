@@ -61,12 +61,24 @@ public static class ModScriptCompilerPatch
     private static readonly ConfigReference<LauncherConfig> LauncherConfigRef =
         GameServicesExtension.GameServices.GetRequiredService<ConfigHandler>().RegisterConfig("launcher", LauncherConfig.Default);
 
-    private static readonly string CrossGenCacheKey = GameServicesExtension.GameServices.GetRequiredService<ICrossGenService>()
-        .CacheKey;
+    private static readonly ICrossGenService CrossGen = GameServicesExtension.GameServices.GetRequiredService<ICrossGenService>();
 
     private static readonly CrashPadService CrashPad = GameServicesExtension.GameServices.GetRequiredService<CrashPadService>();
     private static readonly string RunDirPath = Environment.GetEnvironmentVariable("DOTNET_USERDEV_RUNDIR") ??
                                                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+
+    private const string LegacyFpToSmallIntCastAttributeSource =
+        // language=c#
+        """
+        using System.Runtime.CompilerServices;
+
+        [assembly: LegacyFpToSmallIntCast]
+
+        namespace System.Runtime.CompilerServices;
+
+        [AttributeUsage(AttributeTargets.Assembly)]
+        public class LegacyFpToSmallIntCastAttribute : Attribute;
+        """;
 
     [HarmonyPrepare]
     private static void Prepare(MethodBase? original)
@@ -91,20 +103,20 @@ public static class ModScriptCompilerPatch
         var scriptDir = Path.Join(RunDirPath,
                                 "CringeLauncher", "cache", "scripts");
 
-        if (LauncherConfigRef.Value.CacheModAssemblies && !Directory.Exists(Path.Join(modDir, CrossGenCacheKey)))
+        if (LauncherConfigRef.Value.CacheModAssemblies && !Directory.Exists(Path.Join(modDir, CrossGen.CacheKey)))
         {
             if (Directory.Exists(modDir))
                 ClearOldCache(modDir);
 
-            Directory.CreateDirectory(Path.Join(modDir, CrossGenCacheKey));
+            Directory.CreateDirectory(Path.Join(modDir, CrossGen.CacheKey));
         }
 
-        if (LauncherConfigRef.Value.CacheScriptAssemblies && !Directory.Exists(Path.Join(scriptDir, CrossGenCacheKey)))
+        if (LauncherConfigRef.Value.CacheScriptAssemblies && !Directory.Exists(Path.Join(scriptDir, CrossGen.CacheKey)))
         {
             if (Directory.Exists(scriptDir))
                 ClearOldCache(scriptDir);
 
-            Directory.CreateDirectory(Path.Join(scriptDir, CrossGenCacheKey));
+            Directory.CreateDirectory(Path.Join(scriptDir, CrossGen.CacheKey));
         }
     }
 
@@ -269,6 +281,8 @@ public static class ModScriptCompilerPatch
 
         string? cachePath = null;
 
+        var sourceScripts = scripts.ToArray();
+        
         switch (target)
         {
             case MyApiTarget.None:
@@ -290,7 +304,7 @@ public static class ModScriptCompilerPatch
                     if (LauncherConfigRef.Value.CacheModAssemblies && ulong.TryParse(idStr, out var id) && SteamUGC.GetItemInstallInfo((PublishedFileId_t)id, out _, out _, 260U, out var timestamp))
                     {
                         cachePath = Path.Join(RunDirPath,
-                                "CringeLauncher", "cache", "mods", CrossGenCacheKey, $"{assemblyFileName}-{timestamp}.cache");
+                                "CringeLauncher", "cache", "mods", CrossGen.CacheKey, $"{assemblyFileName}-{timestamp}.cache");
 
                         if (File.Exists(cachePath))
                         {
@@ -318,19 +332,19 @@ public static class ModScriptCompilerPatch
                     whitelistAnalyzer = MyScriptCompiler.Static.m_modApiWhitelistDiagnosticAnalyzer;
                     syntaxTreeInjector = MissingUsingRewriter.Rewrite;
 
-                    scripts = await Task.WhenAll(scripts.Select(LoadModScript));
+                    sourceScripts = await Task.WhenAll(sourceScripts.Select(LoadModScript));
                     break;
                 }
             case MyApiTarget.Ingame:
 
                 if (LauncherConfigRef.Value.CacheScriptAssemblies)
                 {
-                    await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(scripts.First().Code));
+                    await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(sourceScripts.First().Code));
                     var bytes = await MD5.HashDataAsync(stream);
                     var hash = Convert.ToHexString(bytes);
 
                     cachePath = Path.Join(RunDirPath,
-                                "CringeLauncher", "cache", "scripts", CrossGenCacheKey, $"{hash}.cache");
+                                "CringeLauncher", "cache", "scripts", CrossGen.CacheKey, $"{hash}.cache");
 
                     if (File.Exists(cachePath))
                     {
@@ -359,7 +373,10 @@ public static class ModScriptCompilerPatch
             default:
                 throw new ArgumentOutOfRangeException(nameof(target), target, "Invalid compilation target");
         }
-        var compilation = MyScriptCompiler.Static.CreateCompilation(assemblyFileName, scripts, enableDebugInformation);
+
+        var compilation = MyScriptCompiler.Static.CreateCompilation(assemblyFileName,
+            sourceScripts.Append(new("LegacyFpToSmallIntCastAttribute.cs", LegacyFpToSmallIntCastAttributeSource)),
+            enableDebugInformation);
         var compilationWithoutInjection = compilation;
         var injectionFailed = false;
 
@@ -424,9 +441,29 @@ public static class ModScriptCompilerPatch
             {
                 if (cachePath is not null)
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
-                    await using var fileStream = File.Create(cachePath);
-                    await assemblyStream.CopyToAsync(fileStream);
+                    var cacheDirectory = Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+
+                    if (target == MyApiTarget.Mod)
+                    {
+                        var dir = Directory.CreateTempSubdirectory();
+                        var inputPath = Path.Join(dir.FullName, Path.GetFileName(cachePath));
+                        await using (var fileStream = File.Create(inputPath)) await assemblyStream.CopyToAsync(fileStream);
+                        if (await CrossGen.RunCrossGenAsync([], cacheDirectory.FullName, inputPath))
+                        {
+                            assemblyStream.Seek(0, SeekOrigin.Begin);
+                            assemblyStream.SetLength(0);
+
+                            await using var fileStream = File.OpenRead(cachePath);
+                            await fileStream.CopyToAsync(assemblyStream);
+                        }
+                        else File.Move(inputPath, cachePath, true);
+                        dir.Delete(true);
+                    }
+                    else 
+                    {
+                        await using var fileStream = File.Create(cachePath);
+                        await assemblyStream.CopyToAsync(fileStream);
+                    }
 
                     assemblyStream.Seek(0, SeekOrigin.Begin);
                 }

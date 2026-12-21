@@ -47,11 +47,45 @@ jobs:
       - name: Push Projects
         run: dotnet nuget push --skip-duplicate -s https://ng.zznty.ru/v3/index.json -k ${{ secrets.NUGET_API_KEY  }} ./pub/*.nupkg
   
+  win-runtime:
+    if: "!contains(github.event.commits[0].message, '[skip ci]')"
+    uses: https://git.zznty.net/nova/nova-dist/.github/workflows/assemble-win.yml@v1.1.3
+    with:
+      channel: preview
+    secrets:
+      CI_PAT: ${{ secrets.PIPELINE_PAT }}
+
+  fetch-win:
+    needs: [win-runtime]
+    uses: https://git.zznty.net/nova/ci-tools/.github/workflows/fetch-appdir.yml@v1.4.1
+    with:
+      channel: preview
+      package: win-runtime
+      pointer_prefix: channel-win
+      app_key: ${{ needs.win-runtime.outputs.app_key }}
+      expected_sha256: ${{ needs.win-runtime.outputs.appimage_sha256 }}
+      dest: win-runtime
+      upload_artifact: win-runtime
+    secrets:
+      registry_token: ${{ secrets.PIPELINE_PAT }}
+
+  fetch-crossgen2:
+    if: "!contains(github.event.commits[0].message, '[skip ci]')"
+    uses: https://git.zznty.net/nova/ci-tools/.github/workflows/fetch-appdir.yml@v1.4.1
+    with:
+      channel: preview
+      package: crossgen2-linux-x64
+      pointer_prefix: channel-crossgen2
+      dest: satori-crossgen2
+      upload_artifact: satori-crossgen2
+    secrets:
+      registry_token: ${{ secrets.PIPELINE_PAT }}
+
   build:
     name: Build Launcher
     runs-on: ubuntu-latest
     if: "!contains(github.event.commits[0].message, '[skip ci]')"
-    needs: [compute-version]
+    needs: [compute-version, fetch-win, fetch-crossgen2]
     env:
       VPK_CHANNEL: ${{ github.ref_name == 'master' && 'win' || 'win-preview' }}
       VPK_OUTPUT_DIR: Releases
@@ -60,8 +94,38 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
 
-      - run: dotnet publish -c Release -o ./pub CringeBootstrap/CringeBootstrap.csproj -p:Version="${{ needs.compute-version.outputs.version }}" -r win-x64 --no-self-contained -f net10.0-windows10.0.19041.0
+      - uses: actions/download-artifact@v3
+        with:
+          name: satori-crossgen2
+          path: /tmp/satori-crossgen2-artifact
+
+      - name: Extract Satori crossgen2
+        run: |
+          set -euo pipefail
+          echo "${{ needs.fetch-crossgen2.outputs.appimage_sha256 }}  /tmp/satori-crossgen2-artifact/appdir.tar.zst" | sha256sum -c -
+          rm -rf /tmp/satori-crossgen2
+          mkdir -p /tmp/satori-crossgen2
+          tar -xpf /tmp/satori-crossgen2-artifact/appdir.tar.zst -C /tmp/satori-crossgen2
+          test -x /tmp/satori-crossgen2/tools/crossgen2
+          test -f /tmp/satori-crossgen2/tools/libclrjit_win_x64_x64.so
+
+      - run: dotnet publish -c Release -o ./pub CringeBootstrap/CringeBootstrap.csproj -p:Version="${{ needs.compute-version.outputs.version }}" -p:SatoriCrossgen2PackDir=/tmp/satori-crossgen2 -r win-x64 --no-self-contained -f net11.0-windows10.0.19041.0
         name: Build Project
+
+      - uses: actions/download-artifact@v3
+        with:
+          name: win-runtime
+          path: /tmp/win-runtime-artifact
+
+      - name: Extract Satori Windows runtime
+        run: |
+          set -euo pipefail
+          echo "${{ needs.fetch-win.outputs.appimage_sha256 }}  /tmp/win-runtime-artifact/appdir.tar.zst" | sha256sum -c -
+          tar -xpf /tmp/win-runtime-artifact/appdir.tar.zst -C ./pub
+          test -f ./pub/nova/build-info.json
+          test -n "$(find ./pub/runtime/host/fxr -name hostfxr.dll -print -quit)"
+          test -n "$(find ./pub/runtime/shared/Microsoft.NETCore.App -name coreclr.dll -print -quit)"
+          test -d ./pub/runtime/shared/Microsoft.WindowsDesktop.App
 
       - run: dotnet tool install -g vpk
       
@@ -85,7 +149,7 @@ jobs:
           VPK_PACK_DIR: ./pub
           VPK_MAIN_EXE: CringeBootstrap.exe
           VPK_NO_PORTABLE: true
-          VPK_FRAMEWORK: net10.0-x64-desktop,vcredist120-x64,vcredist143-x64
+          VPK_FRAMEWORK: vcredist120-x64,vcredist143-x64
           VPK_SHORTCUTS: 'None'
           VPK_EXCLUDE: ''
           

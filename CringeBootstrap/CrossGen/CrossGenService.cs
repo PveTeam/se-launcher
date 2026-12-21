@@ -23,33 +23,6 @@ internal abstract class CrossGenService(
     private readonly ImmutableHashSet<string> _excludedAssemblies =
     [
         "VRage.NativeAftermath.dll", // managed C++ is not supported
-        "Sandbox.Common.dll", // game assemblies are kept excluded from crossgen to avoid harmony patches failing from JIT inlining
-        "Sandbox.Game.dll", // TODO move patches to be ahead of time (long-term)
-        "Sandbox.Graphics.dll",
-        "Sandbox.RenderDirect.dll",
-        "SpaceEngineers.Game.dll",
-        "SpaceEngineers.ObjectBuilders.dll",
-        "VRage.Ansel.dll",
-        "VRage.Audio.dll",
-        "VRage.dll",
-        "VRage.EOS.dll",
-        "VRage.Game.dll",
-        "VRage.Input.dll",
-        "VRage.Library.dll",
-        "VRage.Math.dll",
-        "VRage.Mod.Io.dll",
-        "VRage.NativeWrapper.dll",
-        "VRage.Network.dll",
-        "VRage.Platform.Windows.dll",
-        "VRage.Render.dll",
-        "VRage.Render11.dll",
-        "VRage.Scripting.dll",
-        "VRage.Steam.dll",
-        "VRage.UserInterface.dll",
-        // Transformer output with preserve rids has UB under crossgen
-        "HavokWrapper.dll",
-        "SharpDX.dll",
-        "SharpDX.XAudio2.dll",
     ];
 
     private readonly ImmutableHashSet<string> _includedAssemblies =
@@ -80,6 +53,29 @@ internal abstract class CrossGenService(
         "VRage.Game.XmlSerializers.dll",
         "VRage.Math.XmlSerializers.dll",
         "VRage.XmlSerializers.dll",
+        "Sandbox.Common.dll",
+        "Sandbox.Game.dll",
+        "Sandbox.Graphics.dll",
+        "Sandbox.RenderDirect.dll",
+        "SpaceEngineers.Game.dll",
+        "SpaceEngineers.ObjectBuilders.dll",
+        "VRage.Ansel.dll",
+        "VRage.Audio.dll",
+        "VRage.dll",
+        "VRage.EOS.dll",
+        "VRage.Game.dll",
+        "VRage.Input.dll",
+        "VRage.Library.dll",
+        "VRage.Math.dll",
+        "VRage.Mod.Io.dll",
+        "VRage.NativeWrapper.dll",
+        "VRage.Network.dll",
+        "VRage.Platform.Windows.dll",
+        "VRage.Render.dll",
+        "VRage.Render11.dll",
+        "VRage.Scripting.dll",
+        "VRage.Steam.dll",
+        "VRage.UserInterface.dll",
     ];
 
     private readonly SemaphoreSlim _semaphore = new(1, 1);

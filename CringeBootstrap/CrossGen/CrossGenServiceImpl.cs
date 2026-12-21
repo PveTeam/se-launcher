@@ -30,6 +30,9 @@ internal class CrossGenServiceImpl(
 
         if (!OperatingSystem.IsWindows())
             return toolName; // use bundled
+
+        if (File.Exists(Path.Join(AppContext.BaseDirectory, "runtime", "crossgen2", $"{toolName}.exe")))
+            return toolName; // use bundled
         
         const string nugetUrl = "https://api.nuget.org/v3/index.json";
         const string packageIdBase = "Microsoft.NETCore.App.Crossgen2.";

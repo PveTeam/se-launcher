@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFrameworks>net10.0-windows10.0.19041.0;net10.0</TargetFrameworks>
+        <TargetFrameworks>net11.0-windows10.0.19041.0;net11.0</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <LangVersion>preview</LangVersion>
@@ -13,18 +13,18 @@
     </PropertyGroup>
     
     <!-- Xplat -->
-    <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
         <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
     </PropertyGroup>
     
     <!-- Windows only -->
-    <PropertyGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <PropertyGroup Condition="'$(TargetFramework)' != 'net11.0'">
         <UseWindowsForms>true</UseWindowsForms>
         <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     </PropertyGroup>
 
     <!-- Xplat -->
-    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
         <Using Include="System.Drawing" />
 
         <PackageReference Include="Silk.NET.SDL" />
@@ -32,7 +32,7 @@
     </ItemGroup>
 
     <!-- Windows only -->
-    <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
         <PackageReference Include="EOSSDK" />
     </ItemGroup>
 
@@ -63,7 +63,7 @@
 
     <ItemGroup>
         <PackageReference Include="Autofac.Extensions.DependencyInjection" />
-        <PackageReference Include="Basic.Reference.Assemblies.Net100" />
+        <PackageReference Include="Basic.Reference.Assemblies.Net110" />
         <PackageReference Include="CliWrap" />
         <PackageReference Include="dnlib" />
         <PackageReference Include="Krafs.Publicizer">

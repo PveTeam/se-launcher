@@ -31,16 +31,52 @@ jobs:
           bump_each_commit: true
           version_format: ${{ github.ref_name == 'master' && '${major}.${minor}.${patch}' || '${major}.${minor}.${patch}-preview.${increment}' }}
 
+  appdir:
+    uses: https://git.zznty.net/nova/nova-dist/.github/workflows/assemble.yml@v1.1.3
+    with:
+      channel: preview
+    secrets:
+      CI_PAT: ${{ secrets.PIPELINE_PAT }}
+
+  fetch-crossgen2:
+    needs: [appdir]
+    uses: https://git.zznty.net/nova/ci-tools/.github/workflows/fetch-appdir.yml@v1.4.1
+    with:
+      channel: preview
+      package: crossgen2-linux-x64
+      pointer_prefix: channel-crossgen2
+      app_key: ${{ needs.appdir.outputs.crossgen2_key }}
+      expected_sha256: ${{ needs.appdir.outputs.crossgen2_sha256 }}
+      dest: satori-crossgen2
+      upload_artifact: satori-crossgen2
+    secrets:
+      registry_token: ${{ secrets.PIPELINE_PAT }}
+
   managed:
     name: Publish managed IL
     runs-on: ubuntu-latest
-    needs: [version]
+    needs: [version, fetch-crossgen2]
     steps:
       - uses: actions/checkout@master
 
       - uses: actions/setup-dotnet@v5
 
-      - run: dotnet publish CringeBootstrap/CringeBootstrap.csproj -c Release -r linux-x64 -o ./il -p:Version="${{ needs.version.outputs.version }}" --no-self-contained -f net10.0
+      - uses: actions/download-artifact@v3
+        with:
+          name: satori-crossgen2
+          path: /tmp/satori-crossgen2-artifact
+
+      - name: Extract Satori crossgen2
+        run: |
+          set -euo pipefail
+          echo "${{ needs.fetch-crossgen2.outputs.appimage_sha256 }}  /tmp/satori-crossgen2-artifact/appdir.tar.zst" | sha256sum -c -
+          rm -rf /tmp/satori-crossgen2
+          mkdir -p /tmp/satori-crossgen2
+          tar -xpf /tmp/satori-crossgen2-artifact/appdir.tar.zst -C /tmp/satori-crossgen2
+          test -x /tmp/satori-crossgen2/tools/crossgen2
+          test -f /tmp/satori-crossgen2/tools/libclrjit_unix_x64_x64.so
+
+      - run: dotnet publish CringeBootstrap/CringeBootstrap.csproj -c Release -r linux-x64 -o ./il -p:Version="${{ needs.version.outputs.version }}" -p:SatoriCrossgen2PackDir=/tmp/satori-crossgen2 --no-self-contained -f net11.0
         name: Publish Project
 
       - run: tar -cf managed-il.tar -C il .
@@ -52,16 +88,9 @@ jobs:
           path: managed-il.tar
           retention-days: 7
 
-  appdir:
-    uses: https://git.zznty.net/nova/nova-dist/.github/workflows/assemble.yml@v1.0.0
-    with:
-      channel: preview
-    secrets:
-      CI_PAT: ${{ secrets.PIPELINE_PAT }}
-
   fetch:
     needs: [appdir]
-    uses: https://git.zznty.net/nova/ci-tools/.github/workflows/fetch-appdir.yml@v1.3.2
+    uses: https://git.zznty.net/nova/ci-tools/.github/workflows/fetch-appdir.yml@v1.4.1
     with:
       channel: preview
       app_key: ${{ needs.appdir.outputs.app_key }}
@@ -94,10 +123,9 @@ jobs:
       - name: Extract AppDir
         run: |
           set -euo pipefail
-          command -v zstd >/dev/null || { echo "zstd required on this runner"; exit 1; }
           echo "${{ needs.fetch.outputs.appimage_sha256 }}  /tmp/appdir-artifact/appdir.tar.zst" | sha256sum -c -
           mkdir -p CringeLauncher.AppDir
-          zstd -dc /tmp/appdir-artifact/appdir.tar.zst | tar -xp -C CringeLauncher.AppDir
+          tar -xpf /tmp/appdir-artifact/appdir.tar.zst -C CringeLauncher.AppDir
 
       - uses: actions/setup-dotnet@v5
 
@@ -212,7 +240,7 @@ jobs:
         run: |
           echo "${{ needs.fetch.outputs.appimage_sha256 }}  /tmp/appdir-artifact/appdir.tar.zst" | sha256sum -c -
           mkdir -p CringeLauncher.AppDir
-          zstd -dc /tmp/appdir-artifact/appdir.tar.zst | tar -xp -C CringeLauncher.AppDir
+          tar -xpf /tmp/appdir-artifact/appdir.tar.zst -C CringeLauncher.AppDir
           rm -f CringeLauncher.AppDir/usr/lib/libav*.so*
           rm -f CringeLauncher.AppDir/AppRun CringeLauncher.AppDir/CringeLauncher.png \
                 CringeLauncher.AppDir/CringeLauncher.desktop
