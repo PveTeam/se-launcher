@@ -400,8 +400,6 @@ public class PackageResolver(NuGetFramework runtimeFramework, ImmutableHashSet<P
                     var dir = new DirectoryInfo(Path.Join(baseDirectory.FullName, package.Package.Id, package.Package.Version.ToString()));
                     if (!dir.Exists)
                     {
-                        dir.Create();
-
                         var client = (package as RemoteDependencyPackage)?.Client ?? ((RemotePackage)package).Client
                                 ?? throw new InvalidOperationException("Attempted to download a package with no client (no cached folder)");
 
